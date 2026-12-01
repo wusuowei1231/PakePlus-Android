@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+		<title>产品参数问答考核系统</title>
+		<link rel="stylesheet" href="css/Prodect.css">
+		<style>
+			/* 首帧防闪现：外部CSS未到达前先兜底；仅手机端生效，PC不受影响 */
+			.m-tabbar {
+				display: none;
+			}
+
+			@media screen and (max-width:768px) {
+
+				/* 整页首帧隐藏，JS初始化渲染完成后由Product.js加 app-ready 一次性显示 */
+				body {
+					visibility: hidden;
+				}
+
+				.panel {
+					display: none;
+				}
+
+				.panel.active {
+					display: block;
+				}
+
+				.modal-mask,
+				.note-mask,
+				.syn-mask,
+				.drawer-mask {
+					display: none;
+				}
+
+				.tab-wrap {
+					display: none !important;
+				}
+
+				.prod-left {
+					position: fixed;
+					left: 0;
+					top: 0;
+					bottom: 0;
+					width: 280px;
+					max-width: 85vw;
+					z-index: 85;
+					transform: translateX(-105%);
+					visibility: hidden;
+				}
+
+				.prod-left.drawer-open {
+					transform: translateX(0);
+					visibility: visible;
+				}
+
+				#quizPanel:not(.ready) {
+					display: none;
+				}
+
+				.m-tabbar {
+					display: flex;
+					position: fixed;
+					left: 0;
+					right: 0;
+					bottom: 0;
+					z-index: 90;
+					background: #fff;
+				}
+			}
+
+			body.app-ready {
+				visibility: visible;
+			}
+		</style>
+	</head>
+	<body>
+		<!-- 顶部品牌栏 -->
+		<header class="app-header">
+			<div class="brand">
+				<div class="brand-logo">
+					<svg viewBox="0 0 24 24" fill="none">
+						<path d="M12 2 21 7v10L12 22 3 17V7Z" stroke="#2563eb" stroke-width="1.6"
+							stroke-linejoin="round" />
+						<path d="M3 7 12 12l9-5M12 12v10" stroke="#60a5fa" stroke-width="1.6" stroke-linejoin="round" />
+					</svg>
+				</div>
+				<span class="brand-name">产品参数考核系统</span>
+			</div>
+			<div class="nav-pill">
+				<div class="tab-item tab-detail active" onclick="switchTab('detail')">产品详情</div>
+				<div class="tab-item tab-out" onclick="switchTab('out')">产品出库</div>
+				<div class="tab-item tab-prod" onclick="switchTab('prod')">产品库管理</div>
+				<div class="tab-item tab-quiz" onclick="switchTab('quiz')">答题考核</div>
+			</div>
+			<div class="header-right">
+				<div class="hdr-user">
+					<div class="hdr-avatar">管</div>
+					<span>管理员</span>
+					<svg class="hdr-caret" viewBox="0 0 24 24">
+						<path d="M7 10l5 5 5-5" stroke="currentColor" stroke-width="2" fill="none" />
+					</svg>
+				</div>
+			</div>
+		</header>
+		<div class="page-deco"></div>
+
+		<div class="panel active" id="panel-detail">
+			<div class="sub-select-bar">
+				<select id="subTabSelect" onchange="onSubSelectChange()"></select>
+				<button id="lockGroupBtn" class="btn-gray" onclick="toggleLockSubTab()">🔓 未锁定</button>
+				<button class="btn-gray" onclick="addNewSubTab()">➕新增分组</button>
+				<button class="btn-gray" onclick="openHeadModal(getActiveSubTab().id)" title="设置本组表头">📋 表头</button>
+				<button class="btn-warning" onclick="renameCurrentSubTab()">✏️重命名</button>
+				<button class="btn-danger" onclick="deleteCurrentSubTab()">🗑️删除分组</button>
+			</div>
+			<input type="hidden" id="activeSubTabId">
+			<div class="prod-wrap">
+				<div class="prod-left">
+					<h3>产品详情（多分组，不参与答题考核）</h3>
+					<div class="tip">✅每个分组独立表格，表头由导入Excel决定<br>✅备注过长点击单元格展开弹窗查看编辑<br>✅每行可点【导入库】送入产品库；批量导入仅导入当前分组</div>
+					<input type="file" id="detailFileInput" accept="*/*">
+					<button class="btn-primary" onclick="readDetailExcel()">📤 Excel导入到当前分组</button>
+					<button class="btn-gray" onclick="downloadDetailGroupTemplate()">📥导出当前分组模板</button>
+					<button class="btn-gray" onclick="exportCurrentSubTabJson()">💾导出当前分组JSON</button>
+					<button class="btn-primary" onclick="addDetailEmptyRow()">➕ 新增一行产品</button>
+					<button class="btn-warning" onclick="renderDetailTable()">🔄 刷新表格</button>
+					<button class="btn-import" onclick="batchImportDetailToLib()">📥 当前分组批量导入产品库</button>
+					<button id="examModeBtn" class="btn-success" onclick="onExamEntry()">📋 打开考核管理</button>
+					<div class="tip">导入以【型号】为主键，可选择覆盖/跳过重复型号</div>
+				</div>
+				<div class="prod-right">
+					<div class="card-head">
+						<div class="ch-left">
+							<span class="ch-ico"><svg viewBox="0 0 24 24" fill="none">
+									<rect x="3" y="4" width="18" height="16" rx="2" stroke="#2563eb"
+										stroke-width="1.7" />
+									<path d="M3 9h18M8 4v5" stroke="#93b4f5" stroke-width="1.7" />
+								</svg></span>
+							<div class="ch-txt">
+								<h3>产品详情</h3>
+								<p>查看和管理产品参数信息</p>
+							</div>
+						</div>
+						<div class="ch-right">
+							<div class="search-row">
+								<button class="menu-btn" onclick="openDrawer(this)" title="工具栏">☰</button>
+								<input type="text" id="detailSearchInput" placeholder="请输入产品名称、型号等关键词"
+									oninput="onDetailSearch()">
+								<button class="btn-plain" onclick="clearDetailSearch()">清空</button>
+								<button class="btn-primary btn-sm" onclick="renderDetailTable()">刷新</button>
+							</div>
+						</div>
+					</div>
+					<div class="table-wrap">
+						<div id="detailTableBox"></div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="panel" id="panel-prod">
+			<div class="prod-wrap">
+				<div class="prod-left">
+					<h3>批量导入导出（答题考核仅读取本库）</h3>
+					<div class="tip">✅ 表头完全自定义，Excel想加什么列就加什么列<br>✅ 导入时手动选择【型号主键】<br>✅ 支持增量追加 / 勾选后同型号覆盖更新<br>✅
+						新增备注字段，导入导出同步携带</div>
+					<input type="file" id="fileInput" accept="*/*">
+					<button class="btn-primary" onclick="readCustomExcel()">📤 上传Excel导入</button>
+					<button class="btn-gray" onclick="downloadTemplate()">📥 下载模板（跟随当前库表头）</button>
+					<button class="btn-warning" onclick="exportAll()">💾 导出全部产品备份</button>
+					<button class="btn-danger" onclick="clearAllLib()">🗑️ 清空产品库</button>
+					<button class="btn-success" onclick="backupAllData()">💾 全量备份JSON</button>
+					<button class="btn-gray" onclick="pickRestoreFile()">📂 恢复JSON备份</button>
+					<div class="tip">模板说明：库内无数据时默认只有【型号、备注】；导入数据后下载模板自动同步表头</div>
+				</div>
+				<div class="prod-right">
+					<div class="card-head">
+						<div class="ch-left">
+							<span class="ch-ico"><svg viewBox="0 0 24 24" fill="none">
+									<path d="M3 7 12 12l9-5M12 12v9" stroke="#2563eb" stroke-width="1.7" />
+									<path d="M3 7 12 2l9 5v10L12 22 3 17Z" stroke="#93b4f5" stroke-width="1.7" />
+								</svg></span>
+							<div class="ch-txt">
+								<h3>产品库管理</h3>
+								<p>答题考核只读取本库数据</p>
+							</div>
+						</div>
+						<div class="ch-right">
+							<div class="search-row">
+								<button class="menu-btn" onclick="openDrawer(this)" title="工具栏">☰</button>
+								<input type="text" id="libSearchInput" placeholder="搜索产品名称、型号、备注"
+									oninput="onLibSearch()">
+								<button class="btn-plain" onclick="clearLibSearch()">清空</button>
+								<button class="btn-primary btn-sm" onclick="renderLibTable()">刷新</button>
+							</div>
+						</div>
+					</div>
+					<div class="table-wrap">
+						<div id="libTableBox"></div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="panel" id="panel-out">
+			<div class="sub-select-bar">
+				<select id="outSubSelect" onchange="onOutSelectChange()"></select>
+				<button id="outLockGroupBtn" class="btn-gray" onclick="toggleOutLock()">🔓 未锁定</button>
+				<button class="btn-gray" onclick="addNewOutGroup()">➕新增分组</button>
+				<button class="btn-warning" onclick="renameOutGroup()">✏️重命名</button>
+				<button class="btn-danger" onclick="deleteOutGroup()">🗑️删除分组</button>
+			</div>
+			<input type="hidden" id="activeOutTabId">
+			<div class="prod-wrap">
+				<div class="prod-left">
+					<h3>产品出库（独立记录，不参与考核）</h3>
+					<div class="tip">✅ 固定字段：产品名称 / SN码 / 出货时间 / 出货平台 / 售后仓 / 备注<br>✅ SN码全局唯一，重复将被拦截<br>✅
+						可在分组内追加自定义文本字段<br>✅ 列表按【出货时间】排序，可切换升/降序<br>✅ 日期只记年月日，Excel导入自动校准格式，识别不了按导入当天；空值显示 N</div>
+					<input type="file" id="outFileInput" accept="*/*">
+					<button class="btn-primary" onclick="readOutExcel()">📤 Excel导入到当前分组</button>
+					<button class="btn-gray" onclick="exportOutTemplate()">📥导出当前分组模板</button>
+					<button class="btn-gray" onclick="exportOutGroupJson()">💾导出当前分组JSON</button>
+					<div class="out-date-export">
+						<div class="ode-title">📆 按日期导出 Excel</div>
+						<div class="ode-row">
+							<input type="date" id="outDateFrom">
+							<span class="ode-sep">至</span>
+							<input type="date" id="outDateTo">
+						</div>
+						<button class="btn-gray" onclick="exportOutByDate()">📆 导出所选日期范围</button>
+					</div>
+					<button class="btn-primary" onclick="openOutForm(null)">➕ 新增出库记录</button>
+					<button class="btn-primary" onclick="startScanSn()">📷 扫码出库（拍条码）</button>
+					<input type="file" id="scanSnInput" accept="image/*" capture="environment" hidden
+						onchange="onScanSnChange(event)">
+					<button class="btn-warning" onclick="addOutField()">➕ 添加自定义字段</button>
+					<button class="btn-gray" onclick="openOutFieldManager()">⚙️ 字段排序/删除</button>
+					<button class="btn-gray" onclick="renderOutTable()">🔄 刷新列表</button>
+					<div class="tip">锁定分组后：禁止新增/编辑/删除/导入，仍可查看、搜索、导出。</div>
+				</div>
+				<div class="prod-right">
+					<div class="card-head">
+						<div class="ch-left">
+							<span class="ch-ico"><svg viewBox="0 0 24 24" fill="none">
+									<rect x="1" y="6" width="14" height="11" rx="2" stroke="#2563eb"
+										stroke-width="1.7" />
+									<path d="M15 10h4l3 3v4h-7Z" stroke="#93b4f5" stroke-width="1.7" />
+									<circle cx="6" cy="19" r="2" stroke="#2563eb" stroke-width="1.6" />
+									<circle cx="17" cy="19" r="2" stroke="#2563eb" stroke-width="1.6" />
+								</svg></span>
+							<div class="ch-txt">
+								<h3>产品出库</h3>
+								<p>独立记录，不参与答题考核</p>
+							</div>
+						</div>
+						<div class="ch-right">
+							<div class="search-row">
+								<button class="menu-btn" onclick="openDrawer(this)" title="工具栏">☰</button>
+								<input type="text" id="outSearchInput" placeholder="搜索出库记录任意字段" oninput="onOutSearch()">
+								<button class="btn-plain" onclick="clearOutSearch()">清空</button>
+								<button class="btn-plain" id="outSortBtn" onclick="toggleOutSort()">日期↓</button>
+								<button class="btn-primary btn-sm" onclick="renderOutTable()">刷新</button>
+							</div>
+						</div>
+					</div>
+					<button class="mobile-scan-btn" onclick="startScanSn()">
+						<span class="msb-main"><svg viewBox="0 0 24 24" fill="none" width="18" height="18">
+								<path
+									d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"
+									stroke="#fff" stroke-width="1.9" stroke-linejoin="round" />
+								<path d="M7.5 9.5v5M10.5 8.5v7M13.5 9.5v5M16.5 8.5v7" stroke="#fff"
+									stroke-width="1.5" />
+							</svg><b>扫码出库</b></span>
+						<em>拍 SN 条码，自动填进新增框</em>
+					</button>
+					<div class="table-wrap">
+						<div id="outTableBox"></div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="panel" id="panel-quiz">
+			<div class="card-head card-head-standalone">
+				<div class="ch-left">
+					<span class="ch-ico"><svg viewBox="0 0 24 24" fill="none">
+							<rect x="4" y="3" width="16" height="18" rx="2.5" stroke="#2563eb" stroke-width="1.7" />
+							<path d="M8 8h8M8 12h8M8 16h5" stroke="#93b4f5" stroke-width="1.7" />
+						</svg></span>
+					<div class="ch-txt">
+						<h3>答题考核</h3>
+						<p>从产品库随机抽题，检验参数掌握情况</p>
+					</div>
+				</div>
+			</div>
+			<div class="quiz-main-wrap">
+				<div class="quiz-setting-panel">
+					<h3>出题设置</h3>
+					<label>题目数量</label>
+					<input type="number" id="qty" min="1" value="10">
+					<label>指定型号（留空=全部，多个用逗号或换行分隔）</label>
+					<textarea id="modelFilter" rows="2" style="width:100%" placeholder="如：C27V5N,A24E3"></textarea>
+					<div class="radio-row">
+						<input type="radio" name="quizMode" id="modeA" value="param" checked>
+						<label for="modeA">给型号，回答参数</label>
+					</div>
+					<div class="radio-row">
+						<input type="radio" name="quizMode" id="modeB" value="model">
+						<label for="modeB">给参数组合，回答型号（背型号）</label>
+					</div>
+					<div><b>匹配模式</b></div>
+					<div class="radio-row">
+						<input type="radio" name="matchMode" id="matchExact" value="exact">
+						<label for="matchExact">严格完全一致</label>
+					</div>
+					<div class="radio-row">
+						<input type="radio" name="matchMode" id="matchSyn" value="syn" checked>
+						<label for="matchSyn">别名宽松匹配（方案A）</label>
+					</div>
+					<div class="radio-row">
+						<input type="radio" name="matchMode" id="matchBorder" value="border">
+						<label for="matchBorder">边界宽松匹配（方案B）</label>
+					</div>
+					<button class="btn-gray" onclick="openSynModal()">📖 别名同义组管理</button>
+					<div class="check-row">
+						<input type="checkbox" id="useCountdown">
+						<label for="useCountdown">开启倒计时</label>
+					</div>
+					<div class="timer-box" id="timerBox">⏱️ 剩余时间：<span id="timerText">00:00</span></div>
+					<label>答题时长（分钟）</label>
+					<input type="number" id="timeLimit" min="1" value="20">
+					<button class="btn-success" onclick="startQuiz()">✅ 随机抽题开始</button>
+					<button class="btn-warning" onclick="startWrongQuiz()">🔁 只刷错题</button>
+					<button class="btn-gray" onclick="exportWrong()">📥 导出错题表</button>
+					<button class="btn-gray" onclick="resetQuiz()">🔄 重置本次答题</button>
+					<div class="tip">模式B：随机取2~3个有效参数组合出题；不开启倒计时不限作答时间；仅读取产品库数据</div>
+				</div>
+				<div class="nav-panel">
+					<h4>题号</h4>
+					<div class="q-index-list" id="qIndexBox"></div>
+					<div class="tip">点击题号跳转</div>
+					<button class="btn-primary" style="margin-top:10px;width:auto" onclick="markQuestion()">⚠️
+						标记/取消存疑</button>
+					<button class="btn-primary" style="margin-top:6px;width:auto" onclick="submitAll()">✅ 提交阅卷</button>
+				</div>
+				<div class="quiz-panel" id="quizPanel">
+					<h3>答题区</h3>
+					<div id="quizBox">
+						<div class="tip">先导入【产品库管理】再来答题</div>
+					</div>
+					<button class="m-submit-btn" onclick="submitAll()">✅ 提交答卷</button>
+					<div id="inlineResult" class="hide">
+						<div class="stat-row">
+							<div class="stat-item">总题：<strong id="rTotal2">0</strong></div>
+							<div class="stat-item">答对：<strong id="rOk2">0</strong></div>
+							<div class="stat-item">答错：<strong id="rNo2">0</strong></div>
+							<div class="stat-item">未答：<strong id="rUn2">0</strong></div>
+							<div class="stat-item">正确率：<strong id="rRate2">0%</strong></div>
+						</div>
+						<button class="btn-gray" onclick="exportResult()">📥 导出本次成绩</button>
+						<h4>答题明细</h4>
+						<div id="resultDetail2"></div>
+						<button class="btn-primary" style="width:auto;margin-top:10px"
+							onclick="backQuiz()">返回答题</button>
+						<button class="btn-success" style="width:auto;margin-top:10px"
+							onclick="resetQuiz()">重新开始</button>
+					</div>
+				</div>
+			</div>
+			<div class="result-panel hide" id="resultBox">
+				<h3>考核结果</h3>
+				<div class="stat-row">
+					<div class="stat-item">总题：<strong id="rTotal">0</strong></div>
+					<div class="stat-item">答对：<strong id="rOk">0</strong></div>
+					<div class="stat-item">答错：<strong id="rNo">0</strong></div>
+					<div class="stat-item">未答：<strong id="rUn">0</strong></div>
+					<div class="stat-item">正确率：<strong id="rRate">0%</strong></div>
+				</div>
+				<button class="btn-gray" onclick="exportResult()">📥 导出本次成绩</button>
+				<h4>答题明细</h4>
+				<div id="resultDetail"></div>
+				<button class="btn-primary" style="width:auto;margin-top:10px" onclick="backQuiz()">返回答题</button>
+				<button class="btn-success" style="width:auto;margin-top:10px" onclick="resetQuiz()">重新开始</button>
+			</div>
+		</div>
+
+		<div class="panel" id="panel-mine">
+			<div class="mine-wrap">
+				<div class="mine-card">
+					<div class="mine-avatar" id="mineAvatar">👤</div>
+					<h3>个人中心</h3>
+					<p class="mine-tip">考核数据仅保存在本机，退出考核不会删除已有产品库与答题记录。</p>
+					<button id="mineEnterBtn" class="btn-success" onclick="enterExam()">🔓 进入考核</button>
+					<button id="mineExitBtn" class="btn-danger" onclick="exitExam()">🔒 退出考核</button>
+				</div>
+			</div>
+		</div>
+
+		<div class="modal-mask" id="importModal">
+			<div class="modal">
+				<h4>产品库导入配置</h4>
+				<div>选择作为【产品型号】的列：</div>
+				<select id="keyCol"></select>
+				<div class="check-row">
+					<input type="checkbox" id="doDedupe">
+					<label for="doDedupe">按型号去重，新数据覆盖已有同型号</label>
+				</div>
+				<div>预览前8条：</div>
+				<div class="modal-preview" id="previewBox"></div>
+				<div class="modal-buttons">
+					<button class="btn-gray" onclick="closeModal()">取消</button>
+					<button class="btn-primary" onclick="confirmImport()">确认导入</button>
+				</div>
+			</div>
+		</div>
+
+		<div class="modal-mask" id="headModal">
+			<div class="modal head-modal">
+				<h4>设置本组表头<span id="headModalGroup" class="head-group-name"></span></h4>
+				<div class="head-tip">序号为自动编号、产品型号为固定主键列，无需在此设置。</div>
+				<div class="head-sec">
+					<div class="head-label">本组列（点 × 可删除，删除后该列数据一并清除）</div>
+					<div class="head-chips" id="headChips"></div>
+				</div>
+				<div class="head-sec">
+					<div class="head-label">添加列</div>
+					<div class="head-add-row">
+						<input id="headNewInput" placeholder="输入列名，如：屏幕类型"
+							onkeydown="if(event.key==='Enter'){event.preventDefault();addHeadDraftFromInput()}">
+						<button class="btn-gray" onclick="addHeadDraftFromInput()">添加</button>
+					</div>
+				</div>
+				<div class="head-sec">
+					<div class="head-label">从其它分组复制</div>
+					<div class="head-add-row">
+						<select id="headCopySel"></select>
+						<button class="btn-gray" onclick="copyHeadFromGroup()">复制过来</button>
+					</div>
+				</div>
+				<div class="head-sec">
+					<div class="head-label">从 Excel 表头读取（只读首行，不导入数据）</div>
+					<div class="head-add-row">
+						<input type="file" id="headExcelInput" accept=".xlsx,.xls" onchange="readHeadFromExcel()">
+					</div>
+				</div>
+				<div class="modal-buttons">
+					<button class="btn-gray" onclick="closeHeadModal()">稍后设置</button>
+					<button class="btn-primary" onclick="saveHeadModal()">保存表头</button>
+				</div>
+			</div>
+		</div>
+
+		<div class="modal-mask" id="detailImportModal">
+			<div class="modal">
+				<h4>产品详情导入配置（导入当前分组）</h4>
+				<div>选择作为【产品型号】的列：</div>
+				<select id="detailKeyCol"></select>
+				<div class="check-row">
+					<input type="checkbox" id="detailDoAppend">
+					<label for="detailDoAppend">追加模式（不覆盖当前分组原有数据）</label>
+				</div>
+				<div>预览前8条：</div>
+				<div class="modal-preview" id="detailPreviewBox"></div>
+				<div class="modal-buttons">
+					<button class="btn-gray" onclick="closeDetailImportModal()">取消</button>
+					<button class="btn-primary" onclick="confirmDetailImport()">确认导入到当前分组</button>
+				</div>
+			</div>
+		</div>
+
+		<div class="modal-mask" id="importConfirmModal">
+			<div class="modal">
+				<h4>导入到产品库</h4>
+				<div class="check-row">
+					<input type="radio" name="importMode" id="impSkip" value="skip" checked>
+					<label for="impSkip">型号重复 → 跳过</label>
+				</div>
+				<div class="check-row">
+					<input type="radio" name="importMode" id="impOver" value="over">
+					<label for="impOver">型号重复 → 覆盖旧数据</label>
+				</div>
+				<div class="modal-buttons">
+					<button class="btn-gray" onclick="closeImportConfirmModal()">取消</button>
+					<button class="btn-primary" onclick="doImportFromDetail()">确认导入</button>
+				</div>
+			</div>
+		</div>
+
+		<div class="note-mask" id="noteMask">
+			<div class="note-modal" onclick="event.stopPropagation()">
+				<h4>备注详情</h4>
+				<textarea id="noteTextarea"></textarea>
+				<div class="note-buttons">
+					<button class="btn-primary" onclick="saveNote()">保存</button>
+					<button class="btn-gray" onclick="closeNoteMask()">关闭</button>
+				</div>
+			</div>
+		</div>
+
+		<div class="note-mask" id="detailViewMask">
+			<div class="note-modal detail-view-modal" onclick="event.stopPropagation()">
+				<h4>本条数据详情</h4>
+				<div class="detail-view-box" id="detailViewBox"></div>
+				<div class="view-imgs-box" id="viewImgsBox"></div>
+				<div class="note-buttons">
+					<button class="btn-gray" id="dvCloseBtn" onclick="closeDetailView()">关闭</button>
+					<button class="btn-primary" onclick="makeShareCard()">生成分享图</button>
+				</div>
+			</div>
+		</div>
+
+		<!-- 分享卡片预览 -->
+		<div class="modal-mask" id="shareCardMask">
+			<div class="modal share-card-modal" onclick="event.stopPropagation()">
+				<h4>分享卡片</h4>
+				<div class="share-card-preview"><img id="shareCardImg" alt="产品参数卡"></div>
+				<div class="share-card-tip">手机上长按图片可保存到相册，或点下方按钮直接分享</div>
+				<div class="modal-buttons">
+					<button class="btn-gray" onclick="closeShareCard()">关闭</button>
+					<button class="btn-primary" id="shareCardActionBtn" onclick="shareCardAction()">保存 / 分享</button>
+				</div>
+			</div>
+		</div>
+
+		<!-- 详情记录编辑弹窗（动态字段 + 图片附件） -->
+		<div class="modal-mask" id="detailFormModal">
+			<div class="modal" onclick="event.stopPropagation()">
+				<h4>编辑详情记录</h4>
+				<div id="dfFields"></div>
+				<div class="view-imgs-box" id="dfImgsBox"></div>
+				<input type="file" id="viewImgInput" accept="image/*" multiple hidden onchange="onViewImgChange(event)">
+				<div class="modal-buttons">
+					<button class="btn-gray" onclick="closeDetailFormModal()">取消</button>
+					<button class="btn-primary" onclick="saveDetailForm()">✅ 保存修改</button>
+				</div>
+			</div>
+		</div>
+
+		<!-- 出库记录新增/编辑表单 -->
+		<div class="modal-mask" id="outFormModal">
+			<div class="modal" onclick="event.stopPropagation()">
+				<h4 id="outFormTitle">新增出库记录</h4>
+				<div class="out-form-grid">
+					<label>产品名称</label><input type="text" id="ofName" placeholder="如：IX2213AB 显示器">
+					<label>SN码（唯一）</label><input type="text" id="ofSn" placeholder="序列号 / 检验码">
+					<label>出货日期</label><input type="date" id="ofTime">
+					<label>出货平台</label><input type="text" id="ofPlatform" placeholder="如：京东 / 拼多多 / 线下 / 经销商">
+					<label>售后仓</label><input type="text" id="ofFactory" placeholder="如：济南仓 / 中心仓；留空显示 N">
+					<label>备注</label><textarea id="ofNote" rows="2" placeholder="补充说明"></textarea>
+				</div>
+				<div id="outCustomFields"></div>
+				<div class="modal-buttons">
+					<button class="btn-gray" onclick="closeOutFormModal()">取消</button>
+					<button class="btn-primary" onclick="saveOutForm()">✅ 保存记录</button>
+				</div>
+			</div>
+		</div>
+
+		<!-- 出库字段管理：排序 / 删除自定义字段 -->
+		<div class="modal-mask" id="outFieldModal">
+			<div class="modal" onclick="event.stopPropagation()">
+				<h4>字段管理（排序 / 删除）</h4>
+				<div class="out-field-fixed">固定字段（不可排序/删除）：产品名称、SN码、出货时间、出货平台、售后仓、备注</div>
+				<div id="outFieldList"></div>
+				<div class="modal-buttons">
+					<button class="btn-gray" onclick="closeOutFieldManager()">关闭</button>
+				</div>
+			</div>
+		</div>
+
+		<!-- 出库记录只读详情弹窗 -->
+		<div class="note-mask" id="outViewMask">
+			<div class="note-modal detail-view-modal" onclick="event.stopPropagation()">
+				<h4>出库记录详情</h4>
+				<div class="detail-view-box" id="outViewBox"></div>
+				<div class="note-buttons">
+					<button class="btn-gray" onclick="closeOutView()">关闭</button>
+				</div>
+			</div>
+		</div>
+
+		<!-- 图片大图预览（可替换/删除） -->
+		<div class="img-preview-mask" id="imgPreviewMask" onclick="closeImgPreview()">
+			<div class="img-preview-body" onclick="event.stopPropagation()">
+				<img id="imgPreviewImg" alt="图片预览">
+				<div class="img-preview-actions">
+					<button class="btn-primary" id="replaceImgBtn" onclick="replacePreviewImg()">🔄 替换这张</button>
+					<button class="btn-danger" id="delPreviewImgBtn" onclick="removePreviewImg()">🗑 删除这张</button>
+					<button class="btn-gray" onclick="closeImgPreview()">关闭</button>
+				</div>
+			</div>
+		</div>
+
+		<div class="syn-mask" id="synMask">
+			<div class="syn-modal" onclick="event.stopPropagation()">
+				<h4>同义别名组管理（一行一组，逗号分隔别名）</h4>
+				<div id="synListBox"></div>
+				<div class="syn-buttons">
+					<button class="btn-primary" onclick="addSynLine()">➕ 新增组别</button>
+					<button class="btn-success" onclick="saveSynGroups()">✅ 保存</button>
+					<button class="btn-gray" onclick="closeSynModal()">关闭</button>
+				</div>
+			</div>
+		</div>
+
+		<!-- 抽屉工具栏遮罩（PC端） -->
+		<div class="drawer-mask" onclick="closeDrawer()"></div>
+
+		<!-- PC 考核板块弹窗（单窗双标签；移动端不启用，走底部导航） -->
+		<div class="exam-modal-mask" id="examModal"></div>
+		<div class="exam-modal-head" id="examHead">
+			<div class="exam-tabs">
+				<button class="exam-tab active" id="examTabProd" onclick="switchExamSub('prod')">📦 产品库管理</button>
+				<button class="exam-tab" id="examTabQuiz" onclick="switchExamSub('quiz')">📝 答题考核</button>
+			</div>
+			<button class="exam-close" onclick="closeExamModal()">✕ 关闭</button>
+		</div>
+
+		<!-- 移动端底部导航栏（仅手机端显示，PC隐藏） -->
+		<nav class="m-tabbar">
+			<div class="m-tab active" data-tab="detail" onclick="switchTab('detail')">
+				<span class="m-tab-icon">📋</span><span>详情</span>
+			</div>
+			<div class="m-tab" data-tab="out" onclick="switchTab('out')">
+				<span class="m-tab-icon">🚚</span><span>出库</span>
+			</div>
+			<div class="m-tab" data-tab="prod" onclick="switchTab('prod')">
+				<span class="m-tab-icon">📦</span><span>产品库</span>
+			</div>
+			<div class="m-tab" data-tab="quiz" onclick="switchTab('quiz')">
+				<span class="m-tab-icon">📝</span><span>考核</span>
+			</div>
+			<div class="m-tab" data-tab="mine" onclick="switchTab('mine')">
+				<span class="m-tab-icon">👤</span><span>我的</span>
+			</div>
+		</nav>
+
+		<!-- 加载顺序：第三方库优先，再业务js -->
+		<script src="js/xlsx.full.min.js"></script>
+		<script src="js/Sortable.min.js"></script>
+		<script src="js/localforage.min.js"></script>
+		<script src="js/zxing.min.js"></script>
+		<script src="js/Product.js"></script>
+		<script>
+			/* 兜底：主脚本异常时1.5秒后强制显示，避免手机端白屏 */
+			setTimeout(function() {
+				document.body.classList.add('app-ready');
+			}, 1500);
+		</script>
+	</body>
+</html>
